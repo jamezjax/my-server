@@ -1,0 +1,106 @@
+export type SourceType =
+  | 'none'
+  | 'youtube'
+  | 'direct'
+  | 'hls'
+  | 'vimeo'
+  | 'twitch'
+  | 'iframe'
+  | 'blocked';
+
+export interface Participant {
+  id: string;
+  socketId: string;
+  name: string;
+  avatarColor: string;
+  isHost: boolean;
+  micOn: boolean;
+  camOn: boolean;
+  inCall: boolean;
+  isScreenSharing: boolean;
+  online: boolean;
+  joinedAt: number;
+}
+
+export interface MediaState {
+  url: string;
+  embedUrl: string;
+  sourceType: SourceType;
+  videoId?: string;
+  twitchKind?: string;
+  hostname?: string;
+  title?: string;
+  reason?: string;
+  isPlaying: boolean;
+  currentTime: number;
+  computedTime?: number;
+  playbackRate: number;
+  updatedAt: number;
+}
+
+export interface ScreenShareState {
+  active: boolean;
+  sharerId: string | null;
+  sharerName: string | null;
+  sharerSocketId: string | null;
+  startedAt: number | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  type: 'user' | 'system';
+  senderId?: string;
+  senderName?: string;
+  avatarColor?: string;
+  isHost?: boolean;
+  text: string;
+  timestamp: number;
+}
+
+export interface LiveReaction {
+  id: string;
+  emoji: string;
+  senderName: string;
+  senderId: string;
+}
+
+export interface RoomState {
+  id: string;
+  name: string;
+  privacy: 'private' | 'public';
+  hasPasscode: boolean;
+  hostId: string;
+  allowGuestPlayback: boolean;
+  allowGuestScreenShare: boolean;
+  participants: Participant[];
+  mediaState: MediaState;
+  screenShare: ScreenShareState;
+  messages: ChatMessage[];
+  serverTime: number;
+}
+
+export interface RoomSummary {
+  id: string;
+  name: string;
+  privacy: 'private' | 'public';
+  hasPasscode: boolean;
+  hostName: string;
+  participantCount: number;
+  participantsPreview: Array<{
+    id: string;
+    name: string;
+    avatarColor: string;
+    isHost: boolean;
+  }>;
+  hasVideo: boolean;
+  videoTitle?: string;
+  activeScreenShare: boolean;
+  createdAt: number;
+}
+
+export interface RecentRoomEntry {
+  id: string;
+  name: string;
+  joinedAt: number;
+  role: 'host' | 'guest';
+}
