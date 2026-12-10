@@ -47,7 +47,6 @@ function VideoTile({
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [volOpen, setVolOpen] = useState(false);
 
   const hasVideo = Boolean(stream && participant.camOn && stream.getVideoTracks().some((t) => t.enabled));
   const isLocallyMuted = deafened || localAudioPref.muted || localAudioPref.volume === 0;
@@ -185,45 +184,37 @@ function VideoTile({
         </div>
       )}
 
-      {/* Per-user local mute & volume adjuster (only affects your audio) */}
+      {/* Per-user local mute & inline volume adjuster (only affects your audio) */}
       {!isSelf && (
-        <div className="absolute right-2 top-2 z-20 flex items-center gap-1">
+        <div className="absolute right-1.5 top-1.5 z-20 flex items-center gap-1.5 rounded-lg bg-black/70 px-1.5 py-1 backdrop-blur-md">
           <button
             type="button"
             onClick={onToggleLocalMute}
-            title={isLocallyMuted ? `Unmute ${participant.name} for you` : `Mute ${participant.name} for you`}
-            className={`rounded-lg p-1.5 backdrop-blur-md transition ${
+            title={isLocallyMuted ? `Unmute ${participant.name} for you` : `Mute ${participant.name} for you only`}
+            className={`rounded p-0.5 transition ${
               isLocallyMuted
-                ? 'bg-rose-500/85 text-white hover:bg-rose-500'
-                : 'bg-black/60 text-slate-200 hover:bg-black/85'
+                ? 'bg-rose-500 text-white hover:bg-rose-400'
+                : 'text-emerald-400 hover:bg-white/10'
             }`}
           >
             {isLocallyMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setVolOpen((o) => !o)}
-            title={`Adjust ${participant.name}'s volume for you`}
-            className="font-mono-code rounded-lg bg-black/60 px-1.5 py-1 text-[10px] font-semibold text-slate-200 backdrop-blur-md transition hover:bg-black/85"
-          >
-            {isLocallyMuted ? '0%' : `${Math.round(localAudioPref.volume * 100)}%`}
-          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={isLocallyMuted ? 0 : localAudioPref.volume}
+            onChange={(e) => onChangeLocalVolume(Number(e.target.value))}
+            className="h-1 w-14 cursor-pointer accent-emerald-400 sm:w-16"
+            title={`Adjust ${participant.name}'s volume for you (${isLocallyMuted ? '0' : Math.round(localAudioPref.volume * 100)}%)`}
+            aria-label={`Volume for ${participant.name}`}
+          />
 
-          {volOpen && (
-            <div className="absolute right-0 top-full z-30 mt-1 flex w-32 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0f172a]/95 p-2 shadow-2xl backdrop-blur-md">
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={isLocallyMuted ? 0 : localAudioPref.volume}
-                onChange={(e) => onChangeLocalVolume(Number(e.target.value))}
-                className="h-1.5 w-full cursor-pointer accent-emerald-400"
-                aria-label={`Volume for ${participant.name}`}
-              />
-            </div>
-          )}
+          <span className="font-mono-code w-7 text-right text-[10px] font-semibold text-slate-200">
+            {isLocallyMuted ? '0%' : `${Math.round(localAudioPref.volume * 100)}%`}
+          </span>
         </div>
       )}
     </div>
