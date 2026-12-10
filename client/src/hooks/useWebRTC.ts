@@ -36,6 +36,7 @@ export function useWebRTC({
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [micOn, setMicOn] = useState(false);
   const [camOn, setCamOn] = useState(false);
+  const [deafened, setDeafened] = useState(false);
   const [noiseCancellation, setNoiseCancellation] = useState(true);
   const [aiNoiseActive, setAiNoiseActive] = useState(false);
   const [permissionNotice, setPermissionNotice] = useState<string | null>(null);
@@ -58,6 +59,9 @@ export function useWebRTC({
   const noisePipelineRef = useRef<NoiseSuppressionPipeline | null>(null);
   const noiseCancellationRef = useRef(true);
   noiseCancellationRef.current = noiseCancellation;
+  const deafenedRef = useRef(false);
+  deafenedRef.current = deafened;
+  const wasMicOnBeforeDeafenRef = useRef(false);
   const localScreenRef = useRef<MediaStream | null>(null);
   const inCallRef = useRef(false);
   const participantsRef = useRef<Participant[]>(participants);
@@ -483,6 +487,7 @@ export function useWebRTC({
     setCallStatus('idle');
     setMicOn(false);
     setCamOn(false);
+    wasMicOnBeforeDeafenRef.current = false;
 
     noisePipelineRef.current?.destroy();
     noisePipelineRef.current = null;
@@ -543,6 +548,9 @@ export function useWebRTC({
     }
 
     const next = !micOn;
+    if (next && deafenedRef.current) {
+      setDeafened(false);
+    }
     noisePipelineRef.current?.setMuted(!next);
     stream.getAudioTracks().forEach((t) => {
       t.enabled = next;
@@ -550,6 +558,36 @@ export function useWebRTC({
     setMicOn(next);
     socket?.emit('media-status', { micOn: next, camOn });
   }, [joinCall, micOn, camOn, socket, renegotiateAllPeers]);
+
+  const toggleDeafen = useCallback(() => {
+    const nextDeafened = !deafenedRef.current;
+    setDeafened(nextDeafened);
+
+    const stream = localMediaRef.current;
+    if (nextDeafened) {
+      wasMicOnBeforeDeafenRef.current = micOn;
+      if (inCallRef.current && micOn && stream) {
+        noisePipelineRef.current?.setMuted(true);
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = false;
+        });
+        setMicOn(false);
+        socket?.emit('media-status', { micOn: false, camOn });
+      }
+      onSystemToast?.('Deafened — all audio and your microphone are muted.');
+    } else {
+      if (inCallRef.current && wasMicOnBeforeDeafenRef.current && stream) {
+        noisePipelineRef.current?.setMuted(false);
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = true;
+        });
+        setMicOn(true);
+        socket?.emit('media-status', { micOn: true, camOn });
+      }
+      wasMicOnBeforeDeafenRef.current = false;
+      onSystemToast?.('Undeafened — audio restored.');
+    }
+  }, [micOn, camOn, socket, onSystemToast]);
 
   const toggleNoiseCancellation = useCallback(() => {
     const next = !noiseCancellationRef.current;
@@ -736,6 +774,7 @@ export function useWebRTC({
     callStatus,
     micOn,
     camOn,
+    deafened,
     noiseCancellation,
     aiNoiseActive,
     permissionNotice,
@@ -749,6 +788,7 @@ export function useWebRTC({
     leaveCall,
     toggleMic,
     toggleCam,
+    toggleDeafen,
     toggleNoiseCancellation,
     startScreenShare,
     stopScreenShare,

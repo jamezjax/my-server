@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AudioLines,
+  HeadphoneOff,
+  Headphones,
   Mic,
   MicOff,
   MonitorOff,
@@ -25,6 +27,7 @@ interface VideoTileProps {
   stream: MediaStream | null;
   isSelf: boolean;
   isSpeaking: boolean;
+  deafened: boolean;
   connectionState?: string;
   localAudioPref: LocalAudioPref;
   onToggleLocalMute: () => void;
@@ -36,6 +39,7 @@ function VideoTile({
   stream,
   isSelf,
   isSpeaking,
+  deafened,
   connectionState,
   localAudioPref,
   onToggleLocalMute,
@@ -46,7 +50,7 @@ function VideoTile({
   const [volOpen, setVolOpen] = useState(false);
 
   const hasVideo = Boolean(stream && participant.camOn && stream.getVideoTracks().some((t) => t.enabled));
-  const isLocallyMuted = localAudioPref.muted || localAudioPref.volume === 0;
+  const isLocallyMuted = deafened || localAudioPref.muted || localAudioPref.volume === 0;
 
   // Dedicated audio element for remote participants — never unmounted or resized when camera turns off
   useEffect(() => {
@@ -169,9 +173,15 @@ function VideoTile({
         </div>
       )}
 
+      {isSelf && deafened && (
+        <div className="absolute right-2 top-2 rounded-full bg-rose-500/85 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
+          Deafened
+        </div>
+      )}
+
       {!isSelf && isLocallyMuted && (
         <div className="absolute left-2 top-2 rounded-full bg-rose-500/85 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
-          Muted for you
+          {deafened ? 'Deafened' : 'Muted for you'}
         </div>
       )}
 
@@ -224,6 +234,7 @@ interface VideoTilesGridProps {
   participants: Participant[];
   selfUserId: string;
   inCall: boolean;
+  deafened: boolean;
   compact?: boolean;
   localMediaStream: MediaStream | null;
   remoteCameraStreams: Record<string, MediaStream>;
@@ -239,6 +250,7 @@ export function VideoTilesGrid({
   participants,
   selfUserId,
   inCall,
+  deafened,
   compact = false,
   localMediaStream,
   remoteCameraStreams,
@@ -306,6 +318,7 @@ export function VideoTilesGrid({
               stream={stream}
               isSelf={isSelf}
               isSpeaking={activeSpeakers.has(participant.id)}
+              deafened={deafened}
               connectionState={isSelf ? undefined : peerStatuses[participant.socketId]}
               localAudioPref={localPref}
               onToggleLocalMute={() => onToggleLocalMute(participant.id)}
@@ -323,6 +336,7 @@ interface CallDockProps {
   callStatus: CallStatus;
   micOn: boolean;
   camOn: boolean;
+  deafened: boolean;
   noiseCancellation: boolean;
   aiNoiseActive: boolean;
   isScreenSharing: boolean;
@@ -332,6 +346,7 @@ interface CallDockProps {
   onLeaveCall: () => void;
   onToggleMic: () => void;
   onToggleCam: () => void;
+  onToggleDeafen: () => void;
   onToggleNoiseCancellation: () => void;
   onStartScreenShare: () => void;
   onStopScreenShare: () => void;
@@ -343,6 +358,7 @@ export default function CallDock({
   callStatus,
   micOn,
   camOn,
+  deafened,
   noiseCancellation,
   aiNoiseActive,
   isScreenSharing,
@@ -352,6 +368,7 @@ export default function CallDock({
   onLeaveCall,
   onToggleMic,
   onToggleCam,
+  onToggleDeafen,
   onToggleNoiseCancellation,
   onStartScreenShare,
   onStopScreenShare,
@@ -427,6 +444,24 @@ export default function CallDock({
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={onToggleDeafen}
+            title={
+              deafened
+                ? 'Undeafen (restore all audio & mic)'
+                : 'Deafen (mute all room/stream sound & auto-mute mic)'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+              deafened
+                ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-500/50 hover:bg-rose-500/35'
+                : 'border border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            {deafened ? <HeadphoneOff className="h-4 w-4 text-rose-400" /> : <Headphones className="h-4 w-4 text-slate-300" />}
+            {deafened ? 'Deafened' : 'Deafen'}
+          </button>
 
           {isScreenSharing ? (
             <button

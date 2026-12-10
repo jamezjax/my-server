@@ -145,6 +145,7 @@ interface VideoPlayerStageProps {
   canShareScreen: boolean;
   isHost: boolean;
   currentUserId: string;
+  deafened?: boolean;
   serverClockOffsetMs: number;
   liveReactions: LiveReaction[];
   onLoadUrl: (url: string) => Promise<void>;
@@ -167,6 +168,7 @@ export default function VideoPlayerStage({
   canShareScreen,
   isHost,
   currentUserId,
+  deafened = false,
   serverClockOffsetMs,
   liveReactions,
   onLoadUrl,
@@ -234,9 +236,9 @@ export default function VideoPlayerStage({
   useEffect(() => {
     if (screenVideoRef.current) {
       screenVideoRef.current.volume = screenVolume;
-      screenVideoRef.current.muted = isLocalSharer || screenMuted;
+      screenVideoRef.current.muted = isLocalSharer || screenMuted || deafened;
     }
-  }, [screenVolume, screenMuted, isLocalSharer, screenShare.active]);
+  }, [screenVolume, screenMuted, deafened, isLocalSharer, screenShare.active]);
 
   // Compute expected playback timestamp compensated for server clock offset
   function getExpectedPlaybackTime() {
@@ -320,18 +322,19 @@ export default function VideoPlayerStage({
     return () => clearTimeout(t);
   }, [mediaState.isPlaying, mediaState.currentTime, mediaState.updatedAt, mediaState.url, mediaState.sourceType]);
 
-  // Volume sync on HTML5 video
+  // Volume sync on HTML5 video & YouTube
   useEffect(() => {
+    const effectiveMuted = muted || deafened;
     if (videoRef.current) {
       videoRef.current.volume = volume;
-      videoRef.current.muted = muted;
+      videoRef.current.muted = effectiveMuted;
     }
     if (ytPlayerRef.current && typeof ytPlayerRef.current.setVolume === 'function') {
       ytPlayerRef.current.setVolume(Math.round(volume * 100));
-      if (muted) ytPlayerRef.current.mute();
+      if (effectiveMuted) ytPlayerRef.current.mute();
       else ytPlayerRef.current.unMute();
     }
-  }, [volume, muted]);
+  }, [volume, muted, deafened]);
 
   // Initialize YouTube IFrame Player API
   useEffect(() => {
@@ -732,7 +735,7 @@ export default function VideoPlayerStage({
                   ref={screenVideoRef}
                   autoPlay
                   playsInline
-                  muted={isLocalSharer || screenMuted}
+                  muted={isLocalSharer || screenMuted || deafened}
                   onDoubleClick={toggleFullscreen}
                   className="h-full w-full cursor-pointer object-contain"
                 />

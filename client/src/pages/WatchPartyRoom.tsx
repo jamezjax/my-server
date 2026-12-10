@@ -623,6 +623,7 @@ export default function WatchPartyRoom() {
               canShareScreen={canShareScreen}
               isHost={isHost}
               currentUserId={selfUserId}
+              deafened={webrtc.deafened}
               serverClockOffsetMs={serverClockOffsetMs}
               liveReactions={liveReactions}
               onLoadUrl={handleLoadUrl}
@@ -637,6 +638,7 @@ export default function WatchPartyRoom() {
               callStatus={webrtc.callStatus}
               micOn={webrtc.micOn}
               camOn={webrtc.camOn}
+              deafened={webrtc.deafened}
               noiseCancellation={webrtc.noiseCancellation}
               aiNoiseActive={webrtc.aiNoiseActive}
               isScreenSharing={Boolean(webrtc.localScreenStream)}
@@ -646,6 +648,7 @@ export default function WatchPartyRoom() {
               onLeaveCall={webrtc.leaveCall}
               onToggleMic={webrtc.toggleMic}
               onToggleCam={webrtc.toggleCam}
+              onToggleDeafen={webrtc.toggleDeafen}
               onToggleNoiseCancellation={webrtc.toggleNoiseCancellation}
               onStartScreenShare={webrtc.startScreenShare}
               onStopScreenShare={webrtc.stopScreenShare}
@@ -660,6 +663,7 @@ export default function WatchPartyRoom() {
             participants={participants}
             selfUserId={selfUserId}
             inCall={webrtc.inCall}
+            deafened={webrtc.deafened}
             compact={panelMode !== 'closed'}
             localMediaStream={webrtc.localMediaStream}
             remoteCameraStreams={webrtc.remoteCameraStreams}
