@@ -89,7 +89,13 @@ export default function JoinRoomModal({ open, initialRoomCode = '', onClose }: J
     setError('');
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`);
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error('Backend server is unreachable. Ensure the Node Web Service is running.');
+      }
       if (!res.ok) {
         throw new Error(data.error || 'Room not found.');
       }
@@ -239,9 +245,8 @@ export default function JoinRoomModal({ open, initialRoomCode = '', onClose }: J
                     key={color}
                     type="button"
                     onClick={() => setAvatarColor(color)}
-                    className={`h-6 w-6 rounded-full transition-transform ${
-                      avatarColor === color ? 'scale-115 ring-2 ring-white ring-offset-2 ring-offset-[#070b12]' : 'opacity-75 hover:opacity-100'
-                    }`}
+                    className={`h-6 w-6 rounded-full transition-transform ${avatarColor === color ? 'scale-115 ring-2 ring-white ring-offset-2 ring-offset-[#070b12]' : 'opacity-75 hover:opacity-100'
+                      }`}
                     style={{ backgroundColor: color }}
                     aria-label={`Select color ${color}`}
                   />

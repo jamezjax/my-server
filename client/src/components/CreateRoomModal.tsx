@@ -61,9 +61,18 @@ export default function CreateRoomModal({ open, onClose }: CreateRoomModalProps)
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error('Backend server is unreachable or returned non-JSON. Deploy as a Node Web Service (npm start), not a Static Site.');
+      }
       if (!res.ok) {
         throw new Error(data.error || 'Could not create watch party room.');
+      }
+      if (!data.room?.id) {
+        throw new Error('Backend server did not return room details. Ensure the Node server is running.');
       }
 
       saveRecentRoom({
@@ -151,9 +160,8 @@ export default function CreateRoomModal({ open, onClose }: CreateRoomModalProps)
                     key={color}
                     type="button"
                     onClick={() => setAvatarColor(color)}
-                    className={`h-6 w-6 rounded-full transition-transform ${
-                      avatarColor === color ? 'scale-115 ring-2 ring-white ring-offset-2 ring-offset-[#070b12]' : 'opacity-75 hover:opacity-100'
-                    }`}
+                    className={`h-6 w-6 rounded-full transition-transform ${avatarColor === color ? 'scale-115 ring-2 ring-white ring-offset-2 ring-offset-[#070b12]' : 'opacity-75 hover:opacity-100'
+                      }`}
                     style={{ backgroundColor: color }}
                     aria-label={`Select color ${color}`}
                   />
@@ -170,11 +178,10 @@ export default function CreateRoomModal({ open, onClose }: CreateRoomModalProps)
               <button
                 type="button"
                 onClick={() => setPrivacy('private')}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
-                  privacy === 'private'
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${privacy === 'private'
                     ? 'border-emerald-500/60 bg-emerald-500/10 text-white'
                     : 'border-white/10 bg-[#070b12]/60 text-slate-400 hover:border-white/20 hover:text-slate-200'
-                }`}
+                  }`}
               >
                 <Lock className={`mt-0.5 h-4 w-4 shrink-0 ${privacy === 'private' ? 'text-emerald-400' : ''}`} />
                 <div>
@@ -188,11 +195,10 @@ export default function CreateRoomModal({ open, onClose }: CreateRoomModalProps)
               <button
                 type="button"
                 onClick={() => setPrivacy('public')}
-                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
-                  privacy === 'public'
+                className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${privacy === 'public'
                     ? 'border-emerald-500/60 bg-emerald-500/10 text-white'
                     : 'border-white/10 bg-[#070b12]/60 text-slate-400 hover:border-white/20 hover:text-slate-200'
-                }`}
+                  }`}
               >
                 <Globe className={`mt-0.5 h-4 w-4 shrink-0 ${privacy === 'public' ? 'text-emerald-400' : ''}`} />
                 <div>
