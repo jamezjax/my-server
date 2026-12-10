@@ -98,6 +98,11 @@ export interface RoomSummary {
   createdAt: number;
 }
 
+export interface LocalAudioPref {
+  muted: boolean;
+  volume: number;
+}
+
 export interface RecentRoomEntry {
   id: string;
   name: string;

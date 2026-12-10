@@ -11,9 +11,11 @@ import {
   PhoneOff,
   Video,
   VideoOff,
+  Volume2,
+  VolumeX,
   Wifi,
 } from 'lucide-react';
-import { Participant } from '../types/watchParty';
+import { LocalAudioPref, Participant } from '../types/watchParty';
 import { CallStatus } from '../hooks/useWebRTC';
 import Avatar from './Avatar';
 
@@ -25,13 +27,27 @@ interface VideoTileProps {
   isSelf: boolean;
   isSpeaking: boolean;
   connectionState?: string;
+  localAudioPref: LocalAudioPref;
+  onToggleLocalMute: () => void;
+  onChangeLocalVolume: (volume: number) => void;
 }
 
-function VideoTile({ participant, stream, isSelf, isSpeaking, connectionState }: VideoTileProps) {
+function VideoTile({
+  participant,
+  stream,
+  isSelf,
+  isSpeaking,
+  connectionState,
+  localAudioPref,
+  onToggleLocalMute,
+  onChangeLocalVolume,
+}: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const [volOpen, setVolOpen] = useState(false);
 
   const hasVideo = Boolean(stream && participant.camOn && stream.getVideoTracks().some((t) => t.enabled));
+  const isLocallyMuted = localAudioPref.muted || localAudioPref.volume === 0;
 
   // Dedicated audio element for remote participants — never unmounted or resized when camera turns off
   useEffect(() => {
@@ -46,7 +62,6 @@ function VideoTile({ participant, stream, isSelf, isSpeaking, connectionState }:
     const audioTracks = stream.getAudioTracks();
     if (audioTracks.length > 0) {
       audioEl.srcObject = new MediaStream(audioTracks);
-      audioEl.muted = false;
       audioEl.play().catch(() => {});
     } else {
       audioEl.srcObject = null;
@@ -65,6 +80,14 @@ function VideoTile({ participant, stream, isSelf, isSpeaking, connectionState }:
       stream.removeEventListener('addtrack', handleAddTrack);
     };
   }, [stream, isSelf, participant.micOn]);
+
+  // Apply per-user local volume and local mute without touching srcObject
+  useEffect(() => {
+    const audioEl = audioRef.current;
+    if (!audioEl || isSelf) return;
+    audioEl.volume = Math.max(0, Math.min(1, localAudioPref.volume));
+    audioEl.muted = isLocallyMuted;
+  }, [isSelf, localAudioPref.volume, isLocallyMuted]);
 
   // Dedicated muted video element (only renders video)
   useEffect(() => {
@@ -141,9 +164,57 @@ function VideoTile({ participant, stream, isSelf, isSpeaking, connectionState }:
         </div>
       </div>
 
-      {isSpeaking && (
+      {isSpeaking && !isLocallyMuted && (
         <div className="absolute left-2 top-2 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-950">
           Speaking
+        </div>
+      )}
+
+      {!isSelf && isLocallyMuted && (
+        <div className="absolute left-2 top-2 rounded-full bg-rose-500/85 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
+          Muted for you
+        </div>
+      )}
+
+      {/* Per-user local mute & volume adjuster (only affects your audio) */}
+      {!isSelf && (
+        <div className="absolute right-2 top-2 z-20 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggleLocalMute}
+            title={isLocallyMuted ? `Unmute ${participant.name} for you` : `Mute ${participant.name} for you`}
+            className={`rounded-lg p-1.5 backdrop-blur-md transition ${
+              isLocallyMuted
+                ? 'bg-rose-500/85 text-white hover:bg-rose-500'
+                : 'bg-black/60 text-slate-200 hover:bg-black/85'
+            }`}
+          >
+            {isLocallyMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setVolOpen((o) => !o)}
+            title={`Adjust ${participant.name}'s volume for you`}
+            className="font-mono-code rounded-lg bg-black/60 px-1.5 py-1 text-[10px] font-semibold text-slate-200 backdrop-blur-md transition hover:bg-black/85"
+          >
+            {isLocallyMuted ? '0%' : `${Math.round(localAudioPref.volume * 100)}%`}
+          </button>
+
+          {volOpen && (
+            <div className="absolute right-0 top-full z-30 mt-1.5 flex w-40 items-center gap-2 rounded-xl border border-white/15 bg-[#0f172a]/95 p-2.5 shadow-2xl backdrop-blur-md">
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isLocallyMuted ? 0 : localAudioPref.volume}
+                onChange={(e) => onChangeLocalVolume(Number(e.target.value))}
+                className="h-1.5 flex-1 cursor-pointer accent-emerald-400"
+                aria-label={`Volume for ${participant.name}`}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -166,6 +237,9 @@ interface CallDockProps {
   remoteCameraStreams: Record<string, MediaStream>;
   peerStatuses: Record<string, string>;
   activeSpeakers: Set<string>;
+  localAudioPrefs: Record<string, LocalAudioPref>;
+  onToggleLocalMute: (userId: string) => void;
+  onChangeLocalVolume: (userId: string, volume: number) => void;
   onJoinCall: () => void;
   onLeaveCall: () => void;
   onToggleMic: () => void;
@@ -192,6 +266,9 @@ export default function CallDock({
   remoteCameraStreams,
   peerStatuses,
   activeSpeakers,
+  localAudioPrefs,
+  onToggleLocalMute,
+  onChangeLocalVolume,
   onJoinCall,
   onLeaveCall,
   onToggleMic,
@@ -366,6 +443,7 @@ export default function CallDock({
           {callParticipants.map((participant) => {
             const isSelf = participant.id === selfUserId;
             const stream = isSelf ? localMediaStream : remoteCameraStreams[participant.socketId] || null;
+            const localPref = localAudioPrefs[participant.id] ?? { muted: false, volume: 1 };
             return (
               <VideoTile
                 key={participant.id}
@@ -374,6 +452,9 @@ export default function CallDock({
                 isSelf={isSelf}
                 isSpeaking={activeSpeakers.has(participant.id)}
                 connectionState={isSelf ? undefined : peerStatuses[participant.socketId]}
+                localAudioPref={localPref}
+                onToggleLocalMute={() => onToggleLocalMute(participant.id)}
+                onChangeLocalVolume={(vol) => onChangeLocalVolume(participant.id, vol)}
               />
             );
           })}

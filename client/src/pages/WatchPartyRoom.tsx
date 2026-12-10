@@ -18,6 +18,7 @@ import {
 import {
   ChatMessage,
   LiveReaction,
+  LocalAudioPref,
   MediaState,
   Participant,
   RoomState,
@@ -99,6 +100,7 @@ export default function WatchPartyRoom() {
   // UI State
   const [activeTab, setActiveTab] = useState<'chat' | 'participants'>('chat');
   const [unreadChat, setUnreadChat] = useState(0);
+  const [localAudioPrefs, setLocalAudioPrefs] = useState<Record<string, LocalAudioPref>>({});
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -332,6 +334,30 @@ export default function WatchPartyRoom() {
     setCopiedLink(true);
     showToast('Invitation link copied to clipboard!');
     setTimeout(() => setCopiedLink(false), 1800);
+  }
+
+  function handleToggleLocalMute(targetUserId: string) {
+    setLocalAudioPrefs((prev) => {
+      const cur = prev[targetUserId] ?? { muted: false, volume: 1 };
+      return {
+        ...prev,
+        [targetUserId]: { ...cur, muted: !cur.muted },
+      };
+    });
+  }
+
+  function handleChangeLocalVolume(targetUserId: string, volume: number) {
+    const clamped = Math.max(0, Math.min(1, volume));
+    setLocalAudioPrefs((prev) => {
+      const cur = prev[targetUserId] ?? { muted: false, volume: 1 };
+      return {
+        ...prev,
+        [targetUserId]: {
+          volume: clamped,
+          muted: clamped === 0 ? true : cur.muted && clamped > 0 ? false : cur.muted,
+        },
+      };
+    });
   }
 
   function handleLeaveRoom() {
@@ -581,6 +607,9 @@ export default function WatchPartyRoom() {
               remoteCameraStreams={webrtc.remoteCameraStreams}
               peerStatuses={webrtc.peerStatuses}
               activeSpeakers={webrtc.activeSpeakers}
+              localAudioPrefs={localAudioPrefs}
+              onToggleLocalMute={handleToggleLocalMute}
+              onChangeLocalVolume={handleChangeLocalVolume}
               onJoinCall={webrtc.joinCall}
               onLeaveCall={webrtc.leaveCall}
               onToggleMic={webrtc.toggleMic}
@@ -648,6 +677,9 @@ export default function WatchPartyRoom() {
                 allowGuestPlayback={Boolean(roomMeta?.allowGuestPlayback)}
                 allowGuestScreenShare={roomMeta?.allowGuestScreenShare ?? true}
                 activeSpeakers={webrtc.activeSpeakers}
+                localAudioPrefs={localAudioPrefs}
+                onToggleLocalMute={handleToggleLocalMute}
+                onChangeLocalVolume={handleChangeLocalVolume}
                 onKickParticipant={(targetUserId) => socket?.emit('kick-participant', { targetUserId })}
                 onTransferHost={(targetUserId) => socket?.emit('transfer-host', { targetUserId })}
                 onStopScreenShare={webrtc.stopScreenShare}
