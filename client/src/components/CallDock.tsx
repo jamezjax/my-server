@@ -211,7 +211,7 @@ function VideoTile({
           </button>
 
           {volOpen && (
-            <div className="absolute right-0 top-full z-30 mt-1.5 flex w-40 items-center gap-2 rounded-xl border border-white/15 bg-[#0f172a]/95 p-2.5 shadow-2xl backdrop-blur-md">
+            <div className="absolute right-0 top-full z-30 mt-1 flex w-32 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0f172a]/95 p-2 shadow-2xl backdrop-blur-md">
               <input
                 type="range"
                 min={0}
@@ -219,7 +219,7 @@ function VideoTile({
                 step={0.05}
                 value={isLocallyMuted ? 0 : localAudioPref.volume}
                 onChange={(e) => onChangeLocalVolume(Number(e.target.value))}
-                className="h-1.5 flex-1 cursor-pointer accent-emerald-400"
+                className="h-1.5 w-full cursor-pointer accent-emerald-400"
                 aria-label={`Volume for ${participant.name}`}
               />
             </div>
@@ -450,8 +450,8 @@ export default function CallDock({
             onClick={onToggleDeafen}
             title={
               deafened
-                ? 'Undeafen (restore all audio & mic)'
-                : 'Deafen (mute all room/stream sound & auto-mute mic)'
+                ? 'Undeafen (restore all audio, mic & camera)'
+                : 'Deafen (mute all sound, mic & turn off camera)'
             }
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
               deafened

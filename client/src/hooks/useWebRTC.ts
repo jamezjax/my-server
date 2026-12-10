@@ -62,6 +62,7 @@ export function useWebRTC({
   const deafenedRef = useRef(false);
   deafenedRef.current = deafened;
   const wasMicOnBeforeDeafenRef = useRef(false);
+  const wasCamOnBeforeDeafenRef = useRef(false);
   const localScreenRef = useRef<MediaStream | null>(null);
   const inCallRef = useRef(false);
   const participantsRef = useRef<Participant[]>(participants);
@@ -488,6 +489,7 @@ export function useWebRTC({
     setMicOn(false);
     setCamOn(false);
     wasMicOnBeforeDeafenRef.current = false;
+    wasCamOnBeforeDeafenRef.current = false;
 
     noisePipelineRef.current?.destroy();
     noisePipelineRef.current = null;
@@ -566,26 +568,56 @@ export function useWebRTC({
     const stream = localMediaRef.current;
     if (nextDeafened) {
       wasMicOnBeforeDeafenRef.current = micOn;
-      if (inCallRef.current && micOn && stream) {
-        noisePipelineRef.current?.setMuted(true);
-        stream.getAudioTracks().forEach((t) => {
-          t.enabled = false;
-        });
-        setMicOn(false);
-        socket?.emit('media-status', { micOn: false, camOn });
+      wasCamOnBeforeDeafenRef.current = camOn;
+
+      const nextMic = false;
+      const nextCam = false;
+      if (inCallRef.current && stream) {
+        if (micOn) {
+          noisePipelineRef.current?.setMuted(true);
+          stream.getAudioTracks().forEach((t) => {
+            t.enabled = false;
+          });
+          setMicOn(false);
+        }
+        if (camOn) {
+          stream.getVideoTracks().forEach((t) => {
+            t.enabled = false;
+          });
+          setCamOn(false);
+        }
+        if (micOn || camOn) {
+          socket?.emit('media-status', { micOn: nextMic, camOn: nextCam });
+        }
       }
-      onSystemToast?.('Deafened — all audio and your microphone are muted.');
+      onSystemToast?.('Deafened — all audio, microphone, and camera are turned off.');
     } else {
-      if (inCallRef.current && wasMicOnBeforeDeafenRef.current && stream) {
-        noisePipelineRef.current?.setMuted(false);
-        stream.getAudioTracks().forEach((t) => {
-          t.enabled = true;
-        });
-        setMicOn(true);
-        socket?.emit('media-status', { micOn: true, camOn });
+      const restoreMic = wasMicOnBeforeDeafenRef.current;
+      const restoreCam = wasCamOnBeforeDeafenRef.current;
+      if (inCallRef.current && stream) {
+        if (restoreMic) {
+          noisePipelineRef.current?.setMuted(false);
+          stream.getAudioTracks().forEach((t) => {
+            t.enabled = true;
+          });
+          setMicOn(true);
+        }
+        if (restoreCam) {
+          stream.getVideoTracks().forEach((t) => {
+            t.enabled = true;
+          });
+          setCamOn(true);
+        }
+        if (restoreMic || restoreCam) {
+          socket?.emit('media-status', {
+            micOn: restoreMic || micOn,
+            camOn: restoreCam || camOn,
+          });
+        }
       }
       wasMicOnBeforeDeafenRef.current = false;
-      onSystemToast?.('Undeafened — audio restored.');
+      wasCamOnBeforeDeafenRef.current = false;
+      onSystemToast?.('Undeafened — audio and media restored.');
     }
   }, [micOn, camOn, socket, onSystemToast]);
 
