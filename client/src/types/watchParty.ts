@@ -54,6 +54,7 @@ export interface ChatMessage {
   avatarColor?: string;
   isHost?: boolean;
   text: string;
+  imageUrl?: string;
   timestamp: number;
 }
 

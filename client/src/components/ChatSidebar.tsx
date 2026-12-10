@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, Crown, Send, Smile } from 'lucide-react';
+import { ArrowDown, Crown, ImagePlus, Send, Smile, X } from 'lucide-react';
 import { ChatMessage, Participant } from '../types/watchParty';
 import { formatMessageTimestamp } from '../utils/identity';
 import Avatar from './Avatar';
@@ -10,11 +10,46 @@ const EMOJI_LIST = [
   '😂', '😭', '😤', '👀', '💯', '⚡', '❤️', '🚩',
 ];
 
+async function compressImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => resolve(dataUrl);
+      img.onload = () => {
+        const maxDim = 1280;
+        let { width, height } = img;
+        if (width <= maxDim && height <= maxDim && dataUrl.length < 900_000) {
+          resolve(dataUrl);
+          return;
+        }
+        const scale = Math.min(1, maxDim / Math.max(width, height));
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 interface ChatSidebarProps {
   messages: ChatMessage[];
   participants: Participant[];
   selfUserId: string;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (payload: { text: string; imageUrl?: string }) => void;
 }
 
 export default function ChatSidebar({
@@ -24,10 +59,13 @@ export default function ChatSidebar({
   onSendMessage,
 }: ChatSidebarProps) {
   const [text, setText] = useState('');
+  const [pendingImage, setPendingImage] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const onlineParticipants = participants.filter((p) => p.online);
 
@@ -44,12 +82,41 @@ export default function ChatSidebar({
     setAutoScroll(nearBottom);
   }
 
+  async function handleFileSelect(file: File | null | undefined) {
+    if (!file || !file.type.startsWith('image/')) return;
+    try {
+      const compressed = await compressImageFile(file);
+      setPendingImage(compressed);
+    } catch {
+      // Ignore unreadable image
+    }
+  }
+
+  function handlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleFileSelect(file);
+          break;
+        }
+      }
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const clean = text.trim();
-    if (!clean) return;
-    onSendMessage(clean);
+    if (!clean && !pendingImage) return;
+    onSendMessage({
+      text: clean,
+      ...(pendingImage ? { imageUrl: pendingImage } : {}),
+    });
     setText('');
+    setPendingImage(null);
     setEmojiOpen(false);
     setAutoScroll(true);
   }
@@ -61,7 +128,7 @@ export default function ChatSidebar({
   return (
     <div className="flex h-full flex-col">
       {/* Online Friends Strip */}
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
           <span className="text-xs font-semibold text-slate-300">
@@ -79,7 +146,7 @@ export default function ChatSidebar({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="relative flex-1 space-y-3 overflow-y-auto px-4 py-4"
+        className="relative flex-1 space-y-3 overflow-y-auto px-4 py-3"
       >
         {messages.map((msg) => {
           if (msg.type === 'system') {
@@ -119,7 +186,22 @@ export default function ChatSidebar({
                     {formatMessageTimestamp(msg.timestamp)}
                   </span>
                 </div>
-                <p className="mt-0.5 break-words text-[13px] leading-relaxed text-slate-200">{msg.text}</p>
+                {msg.text && (
+                  <p className="mt-0.5 break-words text-[13px] leading-relaxed text-slate-200">{msg.text}</p>
+                )}
+                {msg.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setLightboxImage(msg.imageUrl || null)}
+                    className="mt-1.5 block overflow-hidden rounded-xl border border-white/10 bg-black/40 transition hover:border-emerald-400/50"
+                  >
+                    <img
+                      src={msg.imageUrl}
+                      alt="Shared in chat"
+                      className="max-h-48 max-w-full object-contain"
+                    />
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -160,7 +242,48 @@ export default function ChatSidebar({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#070b12] px-2.5 py-1.5 focus-within:border-emerald-500/60">
+        {pendingImage && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#070b12] p-2">
+            <div className="flex items-center gap-2">
+              <img
+                src={pendingImage}
+                alt="Attachment preview"
+                className="h-12 w-12 rounded-lg object-cover ring-1 ring-white/10"
+              />
+              <span className="text-xs text-slate-300">Image ready to send</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingImage(null)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-rose-400"
+              title="Remove image"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            handleFileSelect(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+
+        <form onSubmit={handleSubmit} className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#070b12] px-2.5 py-1.5 focus-within:border-emerald-500/60">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-emerald-300"
+            title="Send an image"
+          >
+            <ImagePlus className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setEmojiOpen((o) => !o)}
@@ -176,21 +299,45 @@ export default function ChatSidebar({
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
+            onPaste={handlePaste}
             maxLength={1000}
-            placeholder="Message the watch party..."
-            className="flex-1 bg-transparent py-1 text-xs text-white placeholder-slate-500 outline-none sm:text-sm"
+            placeholder="Message or paste image..."
+            className="min-w-0 flex-1 bg-transparent py-1 text-xs text-white placeholder-slate-500 outline-none sm:text-sm"
           />
 
           <button
             type="submit"
-            disabled={!text.trim()}
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
+            disabled={!text.trim() && !pendingImage}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
             title="Send message"
           >
             <Send className="h-3.5 w-3.5" />
           </button>
         </form>
       </div>
+
+      {/* Fullscreen Image Lightbox */}
+      {lightboxImage && (
+        <div
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            className="absolute right-4 top-4 rounded-xl bg-white/10 p-2 text-white hover:bg-white/20"
+            aria-label="Close image preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxImage}
+            alt="Chat attachment"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

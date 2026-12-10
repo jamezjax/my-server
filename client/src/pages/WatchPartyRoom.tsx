@@ -14,6 +14,7 @@ import {
   Tv,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   ChatMessage,
@@ -36,7 +37,7 @@ import {
 } from '../utils/identity';
 import { useWebRTC } from '../hooks/useWebRTC';
 import VideoPlayerStage from '../components/VideoPlayerStage';
-import CallDock from '../components/CallDock';
+import CallDock, { VideoTilesGrid } from '../components/CallDock';
 import ChatSidebar from '../components/ChatSidebar';
 import ParticipantsPanel from '../components/ParticipantsPanel';
 
@@ -98,15 +99,15 @@ export default function WatchPartyRoom() {
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
 
   // UI State
-  const [activeTab, setActiveTab] = useState<'chat' | 'participants'>('chat');
+  const [panelMode, setPanelMode] = useState<'closed' | 'chat' | 'participants'>('closed');
   const [unreadChat, setUnreadChat] = useState(0);
   const [localAudioPrefs, setLocalAudioPrefs] = useState<Record<string, LocalAudioPref>>({});
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
+  const panelModeRef = useRef(panelMode);
+  panelModeRef.current = panelMode;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -215,7 +216,7 @@ export default function WatchPartyRoom() {
 
     s.on('chat-message', (msg: ChatMessage) => {
       setMessages((prev) => [...prev.slice(-199), msg]);
-      if (activeTabRef.current !== 'chat' && msg.type === 'user') {
+      if (panelModeRef.current !== 'chat' && msg.type === 'user') {
         setUnreadChat((c) => c + 1);
       }
     });
@@ -552,6 +553,46 @@ export default function WatchPartyRoom() {
 
           <button
             type="button"
+            onClick={() => {
+              if (panelMode === 'chat') {
+                setPanelMode('closed');
+              } else {
+                setPanelMode('chat');
+                setUnreadChat(0);
+              }
+            }}
+            title={panelMode === 'chat' ? 'Close chat box' : 'Open chat box'}
+            className={`relative inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              panelMode === 'chat'
+                ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20'
+                : 'border border-white/10 bg-white/5 text-slate-200 hover:border-emerald-500/40 hover:bg-white/10'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Chat</span>
+            {unreadChat > 0 && panelMode !== 'chat' && (
+              <span className="rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
+                {unreadChat}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPanelMode((m) => (m === 'participants' ? 'closed' : 'participants'))}
+            title={panelMode === 'participants' ? 'Close participants' : 'View participants'}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              panelMode === 'participants'
+                ? 'bg-cyan-500 text-slate-950 shadow-lg shadow-cyan-500/20'
+                : 'border border-white/10 bg-white/5 text-slate-200 hover:border-cyan-500/40 hover:bg-white/10'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span className="font-mono-code">{onlineCount}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleLeaveRoom}
             className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500 hover:text-white"
           >
@@ -592,8 +633,6 @@ export default function WatchPartyRoom() {
             />
 
             <CallDock
-              participants={participants}
-              selfUserId={selfUserId}
               inCall={webrtc.inCall}
               callStatus={webrtc.callStatus}
               micOn={webrtc.micOn}
@@ -603,13 +642,6 @@ export default function WatchPartyRoom() {
               isScreenSharing={Boolean(webrtc.localScreenStream)}
               canShareScreen={canShareScreen}
               permissionNotice={webrtc.permissionNotice}
-              localMediaStream={webrtc.localMediaStream}
-              remoteCameraStreams={webrtc.remoteCameraStreams}
-              peerStatuses={webrtc.peerStatuses}
-              activeSpeakers={webrtc.activeSpeakers}
-              localAudioPrefs={localAudioPrefs}
-              onToggleLocalMute={handleToggleLocalMute}
-              onChangeLocalVolume={handleChangeLocalVolume}
               onJoinCall={webrtc.joinCall}
               onLeaveCall={webrtc.leaveCall}
               onToggleMic={webrtc.toggleMic}
@@ -622,71 +654,99 @@ export default function WatchPartyRoom() {
           </div>
         </main>
 
-        {/* Right Sidebar: Discord-style Chat & Participants */}
+        {/* Right Sidebar: Video Grid (full height by default, minimized when Chat/Participants opens) */}
         <aside className="flex h-[520px] w-full shrink-0 flex-col border-t border-white/10 bg-[#0b111d] lg:h-auto lg:w-[360px] lg:border-l lg:border-t-0 xl:w-[390px]">
-          <div className="grid grid-cols-2 border-b border-white/10 p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('chat');
-                setUnreadChat(0);
-              }}
-              className={`flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold transition ${
-                activeTab === 'chat'
-                  ? 'bg-white/10 text-white shadow'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-              Live Chat
-              {unreadChat > 0 && (
-                <span className="rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
-                  {unreadChat}
-                </span>
-              )}
-            </button>
+          <VideoTilesGrid
+            participants={participants}
+            selfUserId={selfUserId}
+            inCall={webrtc.inCall}
+            compact={panelMode !== 'closed'}
+            localMediaStream={webrtc.localMediaStream}
+            remoteCameraStreams={webrtc.remoteCameraStreams}
+            peerStatuses={webrtc.peerStatuses}
+            activeSpeakers={webrtc.activeSpeakers}
+            localAudioPrefs={localAudioPrefs}
+            onToggleLocalMute={handleToggleLocalMute}
+            onChangeLocalVolume={handleChangeLocalVolume}
+            onJoinCall={webrtc.joinCall}
+          />
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('participants')}
-              className={`flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold transition ${
-                activeTab === 'participants'
-                  ? 'bg-white/10 text-white shadow'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              Participants ({onlineCount})
-            </button>
-          </div>
+          {panelMode !== 'closed' && (
+            <>
+              <div className="flex items-center gap-1 border-b border-white/10 p-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPanelMode('chat');
+                    setUnreadChat(0);
+                  }}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-semibold transition ${
+                    panelMode === 'chat'
+                      ? 'bg-white/10 text-white shadow'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  Live Chat
+                  {unreadChat > 0 && (
+                    <span className="rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
+                      {unreadChat}
+                    </span>
+                  )}
+                </button>
 
-          <div className="min-h-0 flex-1">
-            {activeTab === 'chat' ? (
-              <ChatSidebar
-                messages={messages}
-                participants={participants}
-                selfUserId={selfUserId}
-                onSendMessage={(text) => socket?.emit('chat-message', { text })}
-              />
-            ) : (
-              <ParticipantsPanel
-                participants={participants}
-                selfUserId={selfUserId}
-                isHost={isHost}
-                privacy={roomMeta?.privacy || 'private'}
-                allowGuestPlayback={Boolean(roomMeta?.allowGuestPlayback)}
-                allowGuestScreenShare={roomMeta?.allowGuestScreenShare ?? true}
-                activeSpeakers={webrtc.activeSpeakers}
-                localAudioPrefs={localAudioPrefs}
-                onToggleLocalMute={handleToggleLocalMute}
-                onChangeLocalVolume={handleChangeLocalVolume}
-                onKickParticipant={(targetUserId) => socket?.emit('kick-participant', { targetUserId })}
-                onTransferHost={(targetUserId) => socket?.emit('transfer-host', { targetUserId })}
-                onStopScreenShare={webrtc.stopScreenShare}
-                onUpdateSettings={(settings) => socket?.emit('update-room-settings', settings)}
-              />
-            )}
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setPanelMode('participants')}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-semibold transition ${
+                    panelMode === 'participants'
+                      ? 'bg-white/10 text-white shadow'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Members ({onlineCount})
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPanelMode('closed')}
+                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                  title="Close panel & expand video grid"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1">
+                {panelMode === 'chat' ? (
+                  <ChatSidebar
+                    messages={messages}
+                    participants={participants}
+                    selfUserId={selfUserId}
+                    onSendMessage={(payload) => socket?.emit('chat-message', payload)}
+                  />
+                ) : (
+                  <ParticipantsPanel
+                    participants={participants}
+                    selfUserId={selfUserId}
+                    isHost={isHost}
+                    privacy={roomMeta?.privacy || 'private'}
+                    allowGuestPlayback={Boolean(roomMeta?.allowGuestPlayback)}
+                    allowGuestScreenShare={roomMeta?.allowGuestScreenShare ?? true}
+                    activeSpeakers={webrtc.activeSpeakers}
+                    localAudioPrefs={localAudioPrefs}
+                    onToggleLocalMute={handleToggleLocalMute}
+                    onChangeLocalVolume={handleChangeLocalVolume}
+                    onKickParticipant={(targetUserId) => socket?.emit('kick-participant', { targetUserId })}
+                    onTransferHost={(targetUserId) => socket?.emit('transfer-host', { targetUserId })}
+                    onStopScreenShare={webrtc.stopScreenShare}
+                    onUpdateSettings={(settings) => socket?.emit('update-room-settings', settings)}
+                  />
+                )}
+              </div>
+            </>
+          )}
         </aside>
       </div>
     </div>

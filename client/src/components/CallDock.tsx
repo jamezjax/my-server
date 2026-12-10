@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AudioLines,
-  LayoutGrid,
   Mic,
   MicOff,
   MonitorOff,
@@ -221,9 +220,105 @@ function VideoTile({
   );
 }
 
-interface CallDockProps {
+interface VideoTilesGridProps {
   participants: Participant[];
   selfUserId: string;
+  inCall: boolean;
+  compact?: boolean;
+  localMediaStream: MediaStream | null;
+  remoteCameraStreams: Record<string, MediaStream>;
+  peerStatuses: Record<string, string>;
+  activeSpeakers: Set<string>;
+  localAudioPrefs: Record<string, LocalAudioPref>;
+  onToggleLocalMute: (userId: string) => void;
+  onChangeLocalVolume: (userId: string, volume: number) => void;
+  onJoinCall: () => void;
+}
+
+export function VideoTilesGrid({
+  participants,
+  selfUserId,
+  inCall,
+  compact = false,
+  localMediaStream,
+  remoteCameraStreams,
+  peerStatuses,
+  activeSpeakers,
+  localAudioPrefs,
+  onToggleLocalMute,
+  onChangeLocalVolume,
+  onJoinCall,
+}: VideoTilesGridProps) {
+  const callParticipants = participants.filter((p) => p.online && p.inCall);
+
+  if (callParticipants.length === 0) {
+    if (compact) return null;
+    return (
+      <div className="flex h-full flex-col items-center justify-center p-6 text-center">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-400">
+          <Video className="h-6 w-6" />
+        </div>
+        <h3 className="mt-4 text-sm font-bold text-white">Voice & Video Grid</h3>
+        <p className="mt-1.5 max-w-[230px] text-xs leading-relaxed text-slate-400">
+          {inCall
+            ? 'Connecting your call...'
+            : 'Join the call to see friends here while watching together.'}
+        </p>
+        {!inCall && (
+          <button
+            type="button"
+            onClick={onJoinCall}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
+          >
+            <PhoneCall className="h-3.5 w-3.5" />
+            Join Voice & Video
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={
+        compact
+          ? 'max-h-[205px] shrink-0 overflow-y-auto border-b border-white/10 bg-[#080d17] p-2.5'
+          : 'flex-1 overflow-y-auto p-3'
+      }
+    >
+      <div
+        className={`grid gap-2.5 ${
+          compact
+            ? 'grid-cols-2'
+            : callParticipants.length <= 2
+              ? 'grid-cols-1'
+              : 'grid-cols-2'
+        }`}
+      >
+        {callParticipants.map((participant) => {
+          const isSelf = participant.id === selfUserId;
+          const stream = isSelf ? localMediaStream : remoteCameraStreams[participant.socketId] || null;
+          const localPref = localAudioPrefs[participant.id] ?? { muted: false, volume: 1 };
+          return (
+            <VideoTile
+              key={participant.id}
+              participant={participant}
+              stream={stream}
+              isSelf={isSelf}
+              isSpeaking={activeSpeakers.has(participant.id)}
+              connectionState={isSelf ? undefined : peerStatuses[participant.socketId]}
+              localAudioPref={localPref}
+              onToggleLocalMute={() => onToggleLocalMute(participant.id)}
+              onChangeLocalVolume={(vol) => onChangeLocalVolume(participant.id, vol)}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface CallDockProps {
   inCall: boolean;
   callStatus: CallStatus;
   micOn: boolean;
@@ -233,13 +328,6 @@ interface CallDockProps {
   isScreenSharing: boolean;
   canShareScreen: boolean;
   permissionNotice: string | null;
-  localMediaStream: MediaStream | null;
-  remoteCameraStreams: Record<string, MediaStream>;
-  peerStatuses: Record<string, string>;
-  activeSpeakers: Set<string>;
-  localAudioPrefs: Record<string, LocalAudioPref>;
-  onToggleLocalMute: (userId: string) => void;
-  onChangeLocalVolume: (userId: string, volume: number) => void;
   onJoinCall: () => void;
   onLeaveCall: () => void;
   onToggleMic: () => void;
@@ -251,8 +339,6 @@ interface CallDockProps {
 }
 
 export default function CallDock({
-  participants,
-  selfUserId,
   inCall,
   callStatus,
   micOn,
@@ -262,13 +348,6 @@ export default function CallDock({
   isScreenSharing,
   canShareScreen,
   permissionNotice,
-  localMediaStream,
-  remoteCameraStreams,
-  peerStatuses,
-  activeSpeakers,
-  localAudioPrefs,
-  onToggleLocalMute,
-  onChangeLocalVolume,
   onJoinCall,
   onLeaveCall,
   onToggleMic,
@@ -278,10 +357,6 @@ export default function CallDock({
   onStopScreenShare,
   onSendReaction,
 }: CallDockProps) {
-  const [expandedGrid, setExpandedGrid] = useState(false);
-
-  const callParticipants = participants.filter((p) => p.online && p.inCall);
-
   return (
     <div className="flex flex-col gap-3">
       {/* Control Strip */}
@@ -405,22 +480,6 @@ export default function CallDock({
               <span className="capitalize text-slate-300">{callStatus}</span>
             </div>
           )}
-
-          {callParticipants.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setExpandedGrid((e) => !e)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                expandedGrid
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-              }`}
-              title="Toggle larger video grid"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              Grid
-            </button>
-          )}
         </div>
       </div>
 
@@ -428,36 +487,6 @@ export default function CallDock({
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
           <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
           <span>{permissionNotice}</span>
-        </div>
-      )}
-
-      {/* Responsive WebRTC Video Grid */}
-      {callParticipants.length > 0 && (
-        <div
-          className={`grid gap-3 ${
-            expandedGrid
-              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-              : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
-          }`}
-        >
-          {callParticipants.map((participant) => {
-            const isSelf = participant.id === selfUserId;
-            const stream = isSelf ? localMediaStream : remoteCameraStreams[participant.socketId] || null;
-            const localPref = localAudioPrefs[participant.id] ?? { muted: false, volume: 1 };
-            return (
-              <VideoTile
-                key={participant.id}
-                participant={participant}
-                stream={stream}
-                isSelf={isSelf}
-                isSpeaking={activeSpeakers.has(participant.id)}
-                connectionState={isSelf ? undefined : peerStatuses[participant.socketId]}
-                localAudioPref={localPref}
-                onToggleLocalMute={() => onToggleLocalMute(participant.id)}
-                onChangeLocalVolume={(vol) => onChangeLocalVolume(participant.id, vol)}
-              />
-            );
-          })}
         </div>
       )}
     </div>

@@ -21,6 +21,7 @@ const io = new Server(server, {
     origin: '*',
     methods: ['GET', 'POST'],
   },
+  maxHttpBufferSize: 5e6,
   pingInterval: 10000,
   pingTimeout: 10000,
 });
@@ -166,7 +167,7 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('chat-message', ({ text }) => {
+  socket.on('chat-message', ({ text, imageUrl }) => {
     if (!activeRoomId || !activeUserId) return;
     const room = roomManager.getRoom(activeRoomId);
     if (!room) return;
@@ -174,7 +175,14 @@ io.on('connection', (socket) => {
     if (!sender) return;
 
     const cleanText = (text || '').trim().slice(0, 1000);
-    if (!cleanText) return;
+    const validImage =
+      typeof imageUrl === 'string' &&
+      imageUrl.startsWith('data:image/') &&
+      imageUrl.length < 3_500_000
+        ? imageUrl
+        : undefined;
+
+    if (!cleanText && !validImage) return;
 
     const msg = roomManager.addMessage(room, {
       type: 'user',
@@ -183,6 +191,7 @@ io.on('connection', (socket) => {
       avatarColor: sender.avatarColor,
       isHost: sender.isHost,
       text: cleanText,
+      ...(validImage ? { imageUrl: validImage } : {}),
     });
 
     io.to(room.id).emit('chat-message', msg);
