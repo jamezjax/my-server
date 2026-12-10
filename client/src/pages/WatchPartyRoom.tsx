@@ -572,6 +572,8 @@ export default function WatchPartyRoom() {
               callStatus={webrtc.callStatus}
               micOn={webrtc.micOn}
               camOn={webrtc.camOn}
+              noiseCancellation={webrtc.noiseCancellation}
+              aiNoiseActive={webrtc.aiNoiseActive}
               isScreenSharing={Boolean(webrtc.localScreenStream)}
               canShareScreen={canShareScreen}
               permissionNotice={webrtc.permissionNotice}
@@ -583,6 +585,7 @@ export default function WatchPartyRoom() {
               onLeaveCall={webrtc.leaveCall}
               onToggleMic={webrtc.toggleMic}
               onToggleCam={webrtc.toggleCam}
+              onToggleNoiseCancellation={webrtc.toggleNoiseCancellation}
               onStartScreenShare={webrtc.startScreenShare}
               onStopScreenShare={webrtc.stopScreenShare}
               onSendReaction={(emoji) => socket?.emit('live-reaction', { emoji })}

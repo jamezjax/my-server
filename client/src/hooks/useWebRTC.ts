@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Socket } from 'socket.io-client';
 import { Participant, ScreenShareState } from '../types/watchParty';
+import { createNoiseSuppressionPipeline, NoiseSuppressionPipeline } from '../utils/noiseSuppression';
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -35,6 +36,8 @@ export function useWebRTC({
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [micOn, setMicOn] = useState(false);
   const [camOn, setCamOn] = useState(false);
+  const [noiseCancellation, setNoiseCancellation] = useState(true);
+  const [aiNoiseActive, setAiNoiseActive] = useState(false);
   const [permissionNotice, setPermissionNotice] = useState<string | null>(null);
   const [localMediaStream, setLocalMediaStream] = useState<MediaStream | null>(null);
   const [localScreenStream, setLocalScreenStream] = useState<MediaStream | null>(null);
@@ -51,6 +54,10 @@ export function useWebRTC({
   const peerUserMapRef = useRef<Map<string, string>>(new Map()); // socketId -> userId
 
   const localMediaRef = useRef<MediaStream | null>(null);
+  const rawMediaRef = useRef<MediaStream | null>(null);
+  const noisePipelineRef = useRef<NoiseSuppressionPipeline | null>(null);
+  const noiseCancellationRef = useRef(true);
+  noiseCancellationRef.current = noiseCancellation;
   const localScreenRef = useRef<MediaStream | null>(null);
   const inCallRef = useRef(false);
   const participantsRef = useRef<Participant[]>(participants);
@@ -85,7 +92,7 @@ export function useWebRTC({
       if (sender.track && !desiredTracks.has(sender.track)) {
         try {
           pc.removeTrack(sender);
-        } catch {}
+        } catch { }
       }
     }
     // Add missing tracks
@@ -284,7 +291,7 @@ export function useWebRTC({
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         const queued = pendingIceRef.current.get(fromSocketId) || [];
         for (const cand of queued) {
-          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => { });
         }
         pendingIceRef.current.delete(fromSocketId);
 
@@ -322,7 +329,7 @@ export function useWebRTC({
         await pc.setRemoteDescription(new RTCSessionDescription(answer));
         const queued = pendingIceRef.current.get(fromSocketId) || [];
         for (const cand of queued) {
-          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => { });
         }
         pendingIceRef.current.delete(fromSocketId);
       } catch {
@@ -407,52 +414,67 @@ export function useWebRTC({
     setCallStatus('connecting');
     setPermissionNotice(null);
 
+    let rawStream: MediaStream | null = null;
     let stream: MediaStream | null = null;
     let hasAudio = false;
     let hasVideo = false;
 
     if (navigator.mediaDevices?.getUserMedia) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true },
-          video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } },
-        });
-        hasAudio = stream.getAudioTracks().length > 0;
-        hasVideo = stream.getVideoTracks().length > 0;
-      } catch {
-        // Fallback to audio-only
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          hasAudio = stream.getAudioTracks().length > 0;
-          setPermissionNotice('Camera unavailable or denied — joined with microphone only.');
+          rawStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } },
+          });
+          hasAudio = rawStream.getAudioTracks().length > 0;
+          hasVideo = rawStream.getVideoTracks().length > 0;
         } catch {
-          setPermissionNotice(
-            'Camera & microphone permissions denied or no devices found — joined in listen-only mode.'
-          );
+          // Fallback to audio-only
+          try {
+            rawStream = await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+              video: false,
+            });
+            hasAudio = rawStream.getAudioTracks().length > 0;
+            setPermissionNotice('Camera unavailable or denied — joined with microphone only.');
+          } catch {
+            setPermissionNotice(
+              'Camera & microphone permissions denied or no devices found — joined in listen-only mode.'
+            );
+          }
         }
+      } else {
+        setPermissionNotice('Media devices require HTTPS or localhost — joined in listen-only mode.');
       }
-    } else {
-      setPermissionNotice('Media devices require HTTPS or localhost — joined in listen-only mode.');
-    }
 
-    localMediaRef.current = stream;
-    setLocalMediaStream(stream);
-    inCallRef.current = true;
-    setInCall(true);
-    setMicOn(hasAudio);
-    setCamOn(hasVideo);
-    setCallStatus('connected');
+      rawMediaRef.current = rawStream;
+      if (rawStream && hasAudio) {
+        const pipeline = await createNoiseSuppressionPipeline(rawStream, noiseCancellationRef.current);
+        noisePipelineRef.current = pipeline;
+        stream = pipeline.processedStream;
+        setAiNoiseActive(pipeline.isAiActive);
+      } else {
+        stream = rawStream;
+        setAiNoiseActive(false);
+      }
 
-    socket.emit('call-join', { micOn: hasAudio, camOn: hasVideo });
+      localMediaRef.current = stream;
+      setLocalMediaStream(stream);
+      inCallRef.current = true;
+      setInCall(true);
+      setMicOn(hasAudio);
+      setCamOn(hasVideo);
+      setCallStatus('connected');
 
-    // Connect to all existing peers currently in call
-    const targetSockets = participantsRef.current
-      .filter((p) => p.online && p.inCall && p.socketId !== socket.id)
-      .map((p) => p.socketId);
-    if (targetSockets.length > 0) {
-      await renegotiateAllPeers(targetSockets);
-    }
-  }, [socket, renegotiateAllPeers]);
+      socket.emit('call-join', { micOn: hasAudio, camOn: hasVideo });
+
+      // Connect to all existing peers currently in call
+      const targetSockets = participantsRef.current
+        .filter((p) => p.online && p.inCall && p.socketId !== socket.id)
+        .map((p) => p.socketId);
+      if (targetSockets.length > 0) {
+        await renegotiateAllPeers(targetSockets);
+      }
+    }, [socket, renegotiateAllPeers]);
 
   const leaveCall = useCallback(() => {
     if (!socket) return;
@@ -462,6 +484,14 @@ export function useWebRTC({
     setMicOn(false);
     setCamOn(false);
 
+    noisePipelineRef.current?.destroy();
+    noisePipelineRef.current = null;
+    setAiNoiseActive(false);
+
+    if (rawMediaRef.current) {
+      rawMediaRef.current.getTracks().forEach((t) => t.stop());
+      rawMediaRef.current = null;
+    }
     if (localMediaRef.current) {
       localMediaRef.current.getTracks().forEach((t) => t.stop());
       localMediaRef.current = null;
@@ -513,12 +543,20 @@ export function useWebRTC({
     }
 
     const next = !micOn;
+    noisePipelineRef.current?.setMuted(!next);
     stream.getAudioTracks().forEach((t) => {
       t.enabled = next;
     });
     setMicOn(next);
     socket?.emit('media-status', { micOn: next, camOn });
   }, [joinCall, micOn, camOn, socket, renegotiateAllPeers]);
+
+  const toggleNoiseCancellation = useCallback(() => {
+    const next = !noiseCancellationRef.current;
+    setNoiseCancellation(next);
+    noisePipelineRef.current?.setEnabled(next);
+    onSystemToast?.(next ? 'AI background noise cancellation enabled.' : 'Background noise cancellation turned off.');
+  }, [onSystemToast]);
 
   const toggleCam = useCallback(async () => {
     if (!inCallRef.current) {
@@ -677,13 +715,15 @@ export function useWebRTC({
 
     return () => {
       clearInterval(timer);
-      ctx?.close().catch(() => {});
+      ctx?.close().catch(() => { });
     };
   }, [localMediaStream, remoteCameraStreams, micOn, selfUserId]);
 
   // Cleanup all streams & connections on unmount
   useEffect(() => {
     return () => {
+      noisePipelineRef.current?.destroy();
+      rawMediaRef.current?.getTracks().forEach((t) => t.stop());
       localMediaRef.current?.getTracks().forEach((t) => t.stop());
       localScreenRef.current?.getTracks().forEach((t) => t.stop());
       pcsRef.current.forEach((pc) => pc.close());
@@ -696,6 +736,8 @@ export function useWebRTC({
     callStatus,
     micOn,
     camOn,
+    noiseCancellation,
+    aiNoiseActive,
     permissionNotice,
     localMediaStream,
     localScreenStream,
@@ -707,6 +749,7 @@ export function useWebRTC({
     leaveCall,
     toggleMic,
     toggleCam,
+    toggleNoiseCancellation,
     startScreenShare,
     stopScreenShare,
   };

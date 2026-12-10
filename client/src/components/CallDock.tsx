@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AudioLines,
   LayoutGrid,
   Mic,
   MicOff,
@@ -118,6 +119,8 @@ interface CallDockProps {
   callStatus: CallStatus;
   micOn: boolean;
   camOn: boolean;
+  noiseCancellation: boolean;
+  aiNoiseActive: boolean;
   isScreenSharing: boolean;
   canShareScreen: boolean;
   permissionNotice: string | null;
@@ -129,6 +132,7 @@ interface CallDockProps {
   onLeaveCall: () => void;
   onToggleMic: () => void;
   onToggleCam: () => void;
+  onToggleNoiseCancellation: () => void;
   onStartScreenShare: () => void;
   onStopScreenShare: () => void;
   onSendReaction: (emoji: string) => void;
@@ -141,6 +145,8 @@ export default function CallDock({
   callStatus,
   micOn,
   camOn,
+  noiseCancellation,
+  aiNoiseActive,
   isScreenSharing,
   canShareScreen,
   permissionNotice,
@@ -152,6 +158,7 @@ export default function CallDock({
   onLeaveCall,
   onToggleMic,
   onToggleCam,
+  onToggleNoiseCancellation,
   onStartScreenShare,
   onStopScreenShare,
   onSendReaction,
@@ -200,6 +207,24 @@ export default function CallDock({
               >
                 {camOn ? <Video className="h-4 w-4 text-emerald-400" /> : <VideoOff className="h-4 w-4" />}
                 {camOn ? 'Cam Off' : 'Cam On'}
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleNoiseCancellation}
+                title={
+                  aiNoiseActive
+                    ? 'AI RNNoise background noise cancellation'
+                    : 'Browser noise cancellation'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+                  noiseCancellation
+                    ? 'border border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                    : 'border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                }`}
+              >
+                <AudioLines className="h-4 w-4" />
+                {noiseCancellation ? 'Noise Cancel' : 'NC Off'}
               </button>
 
               <button
