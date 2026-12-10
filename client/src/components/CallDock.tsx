@@ -29,21 +29,56 @@ interface VideoTileProps {
 
 function VideoTile({ participant, stream, isSelf, isSpeaking, connectionState }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    if (stream && participant.camOn) {
-      if (el.srcObject !== stream) {
-        el.srcObject = stream;
-      }
-      el.play().catch(() => {});
-    } else {
-      el.srcObject = null;
-    }
-  }, [stream, participant.camOn]);
+  const audioRef = useRef<HTMLAudioElement>(null);
 
   const hasVideo = Boolean(stream && participant.camOn && stream.getVideoTracks().some((t) => t.enabled));
+
+  // Dedicated audio element for remote participants — never unmounted or resized when camera turns off
+  useEffect(() => {
+    const audioEl = audioRef.current;
+    if (!audioEl || isSelf) return;
+
+    if (!stream) {
+      audioEl.srcObject = null;
+      return;
+    }
+
+    const audioTracks = stream.getAudioTracks();
+    if (audioTracks.length > 0) {
+      audioEl.srcObject = new MediaStream(audioTracks);
+      audioEl.muted = false;
+      audioEl.play().catch(() => {});
+    } else {
+      audioEl.srcObject = null;
+    }
+
+    const handleAddTrack = () => {
+      const tracks = stream.getAudioTracks();
+      if (tracks.length > 0 && audioRef.current) {
+        audioRef.current.srcObject = new MediaStream(tracks);
+        audioRef.current.play().catch(() => {});
+      }
+    };
+
+    stream.addEventListener('addtrack', handleAddTrack);
+    return () => {
+      stream.removeEventListener('addtrack', handleAddTrack);
+    };
+  }, [stream, isSelf, participant.micOn]);
+
+  // Dedicated muted video element (only renders video)
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+    if (stream && hasVideo) {
+      if (videoEl.srcObject !== stream) {
+        videoEl.srcObject = stream;
+      }
+      videoEl.play().catch(() => {});
+    } else {
+      videoEl.srcObject = null;
+    }
+  }, [stream, hasVideo]);
 
   return (
     <div
@@ -53,12 +88,15 @@ function VideoTile({ participant, stream, isSelf, isSpeaking, connectionState }:
           : 'border-white/10'
       }`}
     >
+      {/* Always-mounted audio element for remote peers, independent of camera state */}
+      {!isSelf && <audio ref={audioRef} autoPlay playsInline />}
+
       {hasVideo ? (
         <video
           ref={videoRef}
           autoPlay
           playsInline
-          muted={isSelf}
+          muted
           className={`h-full w-full object-cover ${isSelf ? '-scale-x-100' : ''}`}
         />
       ) : (

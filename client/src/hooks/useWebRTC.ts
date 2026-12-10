@@ -190,7 +190,7 @@ export function useWebRTC({
         } else {
           setRemoteCameraStreams((prev) => ({
             ...prev,
-            [remoteSocketId]: stream,
+            [remoteSocketId]: new MediaStream(stream.getTracks()),
           }));
         }
       };

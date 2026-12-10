@@ -67,6 +67,75 @@ function loadYouTubeApi(): Promise<void> {
   return ytApiPromise;
 }
 
+interface VolumePopoverButtonProps {
+  volume: number;
+  muted: boolean;
+  open: boolean;
+  onToggleOpen: () => void;
+  onToggleMute: () => void;
+  onChangeVolume: (val: number) => void;
+  compact?: boolean;
+}
+
+function VolumePopoverButton({
+  volume,
+  muted,
+  open,
+  onToggleOpen,
+  onToggleMute,
+  onChangeVolume,
+  compact = false,
+}: VolumePopoverButtonProps) {
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onToggleOpen}
+        className={
+          compact
+            ? 'inline-flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1 text-[11px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-black/90'
+            : 'inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/20'
+        }
+        title="Adjust stream volume"
+      >
+        {muted || volume === 0 ? (
+          <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+        ) : (
+          <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+        )}
+        <span className="font-mono-code text-[11px]">{muted ? 'Muted' : `${Math.round(volume * 100)}%`}</span>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full z-30 mt-2 flex w-48 items-center gap-2 rounded-xl border border-white/10 bg-[#0f172a]/95 p-3 shadow-2xl backdrop-blur-md">
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="rounded-lg p-1 text-slate-200 hover:bg-white/10"
+            title={muted ? 'Unmute' : 'Mute'}
+          >
+            {muted || volume === 0 ? (
+              <VolumeX className="h-4 w-4 text-rose-400" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-emerald-400" />
+            )}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={muted ? 0 : volume}
+            onChange={(e) => onChangeVolume(Number(e.target.value))}
+            className="h-1.5 flex-1 cursor-pointer accent-emerald-400"
+            aria-label="Adjust stream volume"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface VideoPlayerStageProps {
   mediaState: MediaState;
   screenShare: ScreenShareState;
@@ -128,7 +197,9 @@ export default function VideoPlayerStage({
     ok: true,
   });
   const [hideLocalScreenPreview, setHideLocalScreenPreview] = useState(false);
+  const [screenVolume, setScreenVolume] = useState(0.85);
   const [screenMuted, setScreenMuted] = useState(false);
+  const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
   const [iframeLoadError, setIframeLoadError] = useState(false);
 
   useEffect(() => {
@@ -158,6 +229,14 @@ export default function VideoPlayerStage({
       el.srcObject = null;
     }
   }, [isLocalSharer, localScreenStream, remoteScreenStream, hideLocalScreenPreview, screenShare.active]);
+
+  // Volume sync on shared screen video
+  useEffect(() => {
+    if (screenVideoRef.current) {
+      screenVideoRef.current.volume = screenVolume;
+      screenVideoRef.current.muted = isLocalSharer || screenMuted;
+    }
+  }, [screenVolume, screenMuted, isLocalSharer, screenShare.active]);
 
   // Compute expected playback timestamp compensated for server clock offset
   function getExpectedPlaybackTime() {
@@ -396,11 +475,24 @@ export default function VideoPlayerStage({
   }
 
   function toggleFullscreen() {
-    if (!stageRef.current) return;
-    if (!document.fullscreenElement) {
-      stageRef.current.requestFullscreen?.().catch(() => {});
+    const fsDoc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => Promise<void> };
+    const isCurrentlyFs = Boolean(document.fullscreenElement || fsDoc.webkitFullscreenElement);
+    if (!isCurrentlyFs) {
+      const target = (stageRef.current || screenVideoRef.current || videoRef.current) as
+        | (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> })
+        | null;
+      if (!target) return;
+      if (target.requestFullscreen) {
+        target.requestFullscreen().catch(() => {});
+      } else if (target.webkitRequestFullscreen) {
+        target.webkitRequestFullscreen();
+      }
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (fsDoc.webkitExitFullscreen) {
+        fsDoc.webkitExitFullscreen();
+      }
     }
   }
 
@@ -576,26 +668,27 @@ export default function VideoPlayerStage({
                 )}
 
                 {!isLocalSharer && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setScreenMuted((m) => !m);
-                      if (screenVideoRef.current) screenVideoRef.current.muted = !screenMuted;
+                  <VolumePopoverButton
+                    volume={screenVolume}
+                    muted={screenMuted}
+                    open={volumePopoverOpen}
+                    onToggleOpen={() => setVolumePopoverOpen((o) => !o)}
+                    onToggleMute={() => setScreenMuted((m) => !m)}
+                    onChangeVolume={(v) => {
+                      setScreenVolume(v);
+                      if (v > 0 && screenMuted) setScreenMuted(false);
                     }}
-                    className="rounded-lg bg-white/10 p-1.5 text-white backdrop-blur-sm transition hover:bg-white/20"
-                    title={screenMuted ? 'Unmute shared audio' : 'Mute shared audio'}
-                  >
-                    {screenMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                  </button>
+                  />
                 )}
 
                 <button
                   type="button"
                   onClick={toggleFullscreen}
-                  className="rounded-lg bg-white/10 p-1.5 text-white backdrop-blur-sm transition hover:bg-white/20"
-                  title="Fullscreen"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-emerald-500 hover:text-slate-950"
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Shared Screen'}
                 >
                   {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                  <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
                 </button>
               </div>
             </div>
@@ -634,13 +727,25 @@ export default function VideoPlayerStage({
                 </p>
               </div>
             ) : (
-              <video
-                ref={screenVideoRef}
-                autoPlay
-                playsInline
-                muted={isLocalSharer || screenMuted}
-                className="h-full w-full object-contain"
-              />
+              <>
+                <video
+                  ref={screenVideoRef}
+                  autoPlay
+                  playsInline
+                  muted={isLocalSharer || screenMuted}
+                  onDoubleClick={toggleFullscreen}
+                  className="h-full w-full cursor-pointer object-contain"
+                />
+                {/* Bottom-right Fullscreen Icon for Shared Screen */}
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Make Shared Screen Fullscreen'}
+                  className="absolute bottom-3 right-3 z-20 flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-black/70 text-white shadow-lg backdrop-blur-md transition hover:scale-105 hover:border-emerald-400/60 hover:bg-emerald-500 hover:text-slate-950"
+                >
+                  {isFullscreen ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
+                </button>
+              </>
             )}
           </div>
         ) : mediaState.sourceType === 'none' ? (
@@ -722,22 +827,42 @@ export default function VideoPlayerStage({
           /* CASE 4: YouTube IFrame Player */
           <div className="relative h-full w-full bg-black">
             <div ref={ytContainerRef} className="h-full w-full" />
-            {!canControlPlayback && (
-              <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-between px-4">
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex items-center justify-between px-4">
+              {!canControlPlayback ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-sm">
                   <Lock className="h-3 w-3 text-amber-400" />
                   Playback controlled by host
                 </span>
-                <button
-                  type="button"
-                  onClick={onRequestSync}
-                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-500/40 backdrop-blur-sm hover:bg-emerald-500/30"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  {syncBadge.label}
-                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="pointer-events-auto flex items-center gap-2">
+                <VolumePopoverButton
+                  compact
+                  volume={volume}
+                  muted={muted}
+                  open={volumePopoverOpen}
+                  onToggleOpen={() => setVolumePopoverOpen((o) => !o)}
+                  onToggleMute={() => setMuted((m) => !m)}
+                  onChangeVolume={(v) => {
+                    setVolume(v);
+                    if (v > 0 && muted) setMuted(false);
+                  }}
+                />
+
+                {!canControlPlayback && (
+                  <button
+                    type="button"
+                    onClick={onRequestSync}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-300 ring-1 ring-emerald-500/40 backdrop-blur-sm hover:bg-emerald-500/30"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    {syncBadge.label}
+                  </button>
+                )}
               </div>
-            )}
+            </div>
           </div>
         ) : mediaState.sourceType === 'direct' || mediaState.sourceType === 'hls' ? (
           /* CASE 5: Direct Video or HLS (.m3u8) with Custom Broadcast Controls */
@@ -849,13 +974,18 @@ export default function VideoPlayerStage({
                     </span>
                   )}
 
-                  <div className="ml-2 flex items-center gap-1.5">
+                  <div className="ml-2 flex items-center gap-2 rounded-lg bg-white/10 px-2 py-1">
                     <button
                       type="button"
                       onClick={() => setMuted((m) => !m)}
-                      className="rounded-lg p-1.5 text-slate-200 transition hover:bg-white/10"
+                      className="rounded p-0.5 text-slate-200 transition hover:bg-white/10"
+                      title={muted ? 'Unmute stream' : 'Mute stream'}
                     >
-                      {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                      {muted || volume === 0 ? (
+                        <VolumeX className="h-4 w-4 text-rose-400" />
+                      ) : (
+                        <Volume2 className="h-4 w-4 text-emerald-400" />
+                      )}
                     </button>
                     <input
                       type="range"
@@ -868,8 +998,12 @@ export default function VideoPlayerStage({
                         setVolume(v);
                         if (v > 0 && muted) setMuted(false);
                       }}
-                      className="h-1 w-20 cursor-pointer accent-emerald-400"
+                      className="h-1.5 w-20 cursor-pointer accent-emerald-400 sm:w-24"
+                      aria-label="Stream volume"
                     />
+                    <span className="font-mono-code w-8 text-right text-[11px] text-slate-200">
+                      {muted ? '0%' : `${Math.round(volume * 100)}%`}
+                    </span>
                   </div>
                 </div>
 
