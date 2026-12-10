@@ -699,3 +699,5 @@ io.on('connection', (socket) => {
 server.listen(PORT, () => {
   console.log(`ArenaSync Watch Party server running on http://localhost:${PORT}`);
 });
+
+export default app;
