@@ -28,6 +28,53 @@ const io = new Server(server, {
 
 const roomManager = new RoomManager();
 
+const SPOTIFY_KINDS = new Set(['track', 'playlist', 'album', 'artist', 'episode', 'show']);
+
+function parseSpotifyInput(rawUrl) {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return null;
+
+  // Support spotify:track:<id> URIs
+  const uriMatch = trimmed.match(/^spotify:(track|playlist|album|artist|episode|show):([a-zA-Z0-9]+)$/);
+  if (uriMatch) {
+    const [, kind, id] = uriMatch;
+    return {
+      url: `https://open.spotify.com/${kind}/${id}`,
+      embedUrl: `https://open.spotify.com/embed/${kind}/${id}?utm_source=generator&theme=0`,
+      kind,
+      spotifyId: id,
+    };
+  }
+
+  let normalized = trimmed;
+  if (!/^https?:\/\//i.test(normalized)) {
+    normalized = `https://${normalized}`;
+  }
+
+  try {
+    const u = new URL(normalized);
+    if (!u.hostname.toLowerCase().endsWith('spotify.com')) {
+      return null;
+    }
+    const parts = u.pathname.split('/').filter(Boolean);
+    // Strip optional regional prefix like intl-en or embed
+    const filtered = parts.filter((p) => p !== 'embed' && !p.startsWith('intl-'));
+    const kind = filtered[0]?.toLowerCase();
+    const id = filtered[1];
+    if (!kind || !id || !SPOTIFY_KINDS.has(kind)) {
+      return null;
+    }
+    return {
+      url: `https://open.spotify.com/${kind}/${id}`,
+      embedUrl: `https://open.spotify.com/embed/${kind}/${id}?utm_source=generator&theme=0`,
+      kind,
+      spotifyId: id,
+    };
+  } catch {
+    return null;
+  }
+}
+
 // --- REST Endpoints ---
 
 app.get('/api/health', (_req, res) => {
@@ -259,6 +306,55 @@ io.on('connection', (socket) => {
     io.to(room.id).emit('chat-message', sysMsg);
 
     ack?.({ ok: true, analysis });
+  });
+
+  socket.on('set-spotify', ({ url }, ack) => {
+    if (!activeRoomId || !activeUserId) return;
+    const room = roomManager.getRoom(activeRoomId);
+    if (!room) return;
+    const actor = room.participants.get(activeUserId);
+    if (!actor) return;
+
+    const trimmed = (url || '').trim();
+    const now = Date.now();
+
+    if (!trimmed) {
+      room.spotifyState = {
+        url: '',
+        embedUrl: '',
+        kind: '',
+        spotifyId: '',
+        loadedBy: '',
+        updatedAt: now,
+      };
+      io.to(room.id).emit('spotify-updated', { spotifyState: room.spotifyState });
+      return ack?.({ ok: true, spotifyState: room.spotifyState });
+    }
+
+    const parsed = parseSpotifyInput(trimmed);
+    if (!parsed) {
+      return ack?.({
+        ok: false,
+        error: 'Please paste a valid Spotify track, playlist, album, artist, or podcast link.',
+      });
+    }
+
+    room.spotifyState = {
+      ...parsed,
+      loadedBy: actor.name,
+      updatedAt: now,
+    };
+    room.lastActivityAt = now;
+
+    io.to(room.id).emit('spotify-updated', { spotifyState: room.spotifyState });
+
+    const sysMsg = roomManager.addMessage(room, {
+      type: 'system',
+      text: `${actor.name} linked a Spotify ${parsed.kind} in the Music Space.`,
+    });
+    io.to(room.id).emit('chat-message', sysMsg);
+
+    ack?.({ ok: true, spotifyState: room.spotifyState });
   });
 
   socket.on('playback-control', ({ action, currentTime, isPlaying, playbackRate }) => {

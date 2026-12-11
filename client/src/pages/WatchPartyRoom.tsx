@@ -10,6 +10,7 @@ import {
   Lock,
   LogOut,
   MessageSquare,
+  Music,
   Radio,
   Tv,
   Users,
@@ -25,6 +26,7 @@ import {
   RoomState,
   RoomSummary,
   ScreenShareState,
+  SpotifyState,
 } from '../types/watchParty';
 import {
   AVATAR_PALETTE,
@@ -40,6 +42,7 @@ import VideoPlayerStage from '../components/VideoPlayerStage';
 import CallDock, { VideoTilesGrid } from '../components/CallDock';
 import ChatSidebar from '../components/ChatSidebar';
 import ParticipantsPanel from '../components/ParticipantsPanel';
+import SpotifySpace from '../components/SpotifySpace';
 
 interface LocationState {
   displayName?: string;
@@ -64,6 +67,15 @@ const DEFAULT_SCREEN_SHARE: ScreenShareState = {
   sharerName: null,
   sharerSocketId: null,
   startedAt: null,
+};
+
+const DEFAULT_SPOTIFY: SpotifyState = {
+  url: '',
+  embedUrl: '',
+  kind: '',
+  spotifyId: '',
+  loadedBy: '',
+  updatedAt: 0,
 };
 
 export default function WatchPartyRoom() {
@@ -94,6 +106,8 @@ export default function WatchPartyRoom() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [mediaState, setMediaState] = useState<MediaState>(DEFAULT_MEDIA);
   const [screenShare, setScreenShare] = useState<ScreenShareState>(DEFAULT_SCREEN_SHARE);
+  const [spotifyState, setSpotifyState] = useState<SpotifyState>(DEFAULT_SPOTIFY);
+  const [spotifyOpen, setSpotifyOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [liveReactions, setLiveReactions] = useState<LiveReaction[]>([]);
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
@@ -188,6 +202,10 @@ export default function WatchPartyRoom() {
           setParticipants(rs.participants);
           setMediaState(rs.mediaState);
           setScreenShare(rs.screenShare);
+          if (rs.spotifyState) {
+            setSpotifyState(rs.spotifyState);
+            if (rs.spotifyState.embedUrl) setSpotifyOpen(true);
+          }
           setMessages(rs.messages);
 
           saveRecentRoom({
@@ -250,6 +268,14 @@ export default function WatchPartyRoom() {
       }
     });
 
+    s.on('spotify-updated', ({ spotifyState: next }: { spotifyState: SpotifyState }) => {
+      setSpotifyState(next);
+      if (next.embedUrl) {
+        setSpotifyOpen(true);
+        showToast(`${next.loadedBy || 'Someone'} linked a Spotify ${next.kind}.`);
+      }
+    });
+
     s.on(
       'room-settings-updated',
       (settings: { privacy: 'private' | 'public'; allowGuestPlayback: boolean; allowGuestScreenShare: boolean }) => {
@@ -304,6 +330,15 @@ export default function WatchPartyRoom() {
           showToast(ack.error);
         }
         resolve();
+      });
+    });
+  }
+
+  async function handleSetSpotify(url: string): Promise<{ ok: boolean; error?: string }> {
+    if (!socket) return { ok: false, error: 'Not connected to room.' };
+    return new Promise((resolve) => {
+      socket.emit('set-spotify', { url }, (ack: { ok: boolean; error?: string }) => {
+        resolve(ack || { ok: false, error: 'Unable to link Spotify.' });
       });
     });
   }
@@ -553,6 +588,22 @@ export default function WatchPartyRoom() {
 
           <button
             type="button"
+            onClick={() => setSpotifyOpen((o) => !o)}
+            title={spotifyOpen ? 'Minimize Spotify Music Space' : 'Open Spotify Music Space'}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              spotifyOpen
+                ? 'bg-[#1DB954] text-slate-950 shadow-lg shadow-[#1DB954]/20'
+                : spotifyState.embedUrl
+                  ? 'border border-[#1DB954]/40 bg-[#1DB954]/15 text-[#1DB954] hover:bg-[#1DB954]/25'
+                  : 'border border-white/10 bg-white/5 text-slate-200 hover:border-[#1DB954]/40 hover:text-[#1DB954]'
+            }`}
+          >
+            <Music className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Spotify</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               if (panelMode === 'chat') {
                 setPanelMode('closed');
@@ -653,6 +704,14 @@ export default function WatchPartyRoom() {
               onStartScreenShare={webrtc.startScreenShare}
               onStopScreenShare={webrtc.stopScreenShare}
               onSendReaction={(emoji) => socket?.emit('live-reaction', { emoji })}
+            />
+
+            <SpotifySpace
+              spotifyState={spotifyState}
+              open={spotifyOpen}
+              deafened={webrtc.deafened}
+              onClose={() => setSpotifyOpen(false)}
+              onSetSpotify={handleSetSpotify}
             />
           </div>
         </main>

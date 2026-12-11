@@ -97,6 +97,14 @@ export class RoomManager {
         sharerSocketId: null,
         startedAt: null,
       },
+      spotifyState: {
+        url: '',
+        embedUrl: '',
+        kind: '',
+        spotifyId: '',
+        loadedBy: '',
+        updatedAt: now,
+      },
       messages: [
         {
           id: crypto.randomUUID(),
@@ -181,6 +189,7 @@ export class RoomManager {
         computedTime: this.getComputedTime(room.mediaState),
       },
       screenShare: { ...room.screenShare },
+      spotifyState: { ...room.spotifyState },
       messages: room.messages.slice(-150),
       serverTime: now,
     };

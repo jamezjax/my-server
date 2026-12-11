@@ -65,6 +65,15 @@ export interface LiveReaction {
   senderId: string;
 }
 
+export interface SpotifyState {
+  url: string;
+  embedUrl: string;
+  kind: string;
+  spotifyId: string;
+  loadedBy: string;
+  updatedAt: number;
+}
+
 export interface RoomState {
   id: string;
   name: string;
@@ -76,6 +85,7 @@ export interface RoomState {
   participants: Participant[];
   mediaState: MediaState;
   screenShare: ScreenShareState;
+  spotifyState?: SpotifyState;
   messages: ChatMessage[];
   serverTime: number;
 }
